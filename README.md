@@ -91,6 +91,12 @@ Individual camera and pin-test actions are also available under **Резервы
 The debug UART remains visible on 8/10. Every route change takes effect at the
 next boot. Use **Откатить последнее изменение** to restore the saved selection.
 
+On Zero 3W, **MIPI LCD** selects the Waveshare SKU 16239 profile (800×480)
+on the dedicated DSI1/TWI12 connector. Install the matching ARM64 companion
+package along with the configurator. The panel shows the live and pending DT
+profiles. The physical adapter and panel still require a bench test.
+[Driver package and connector notes](https://github.com/shipmarty43/configng/tree/codex/display-controls/hardware/waveshare-16239)
+
 Install the companion configng build containing `opi-bus-profile`. Web
 authentication accepts the existing `viewer` account with `OPI_WEB_TOKEN`.
 To enable saving and undo, set a distinct `OPI_WEB_OPERATOR_TOKEN` in the Web

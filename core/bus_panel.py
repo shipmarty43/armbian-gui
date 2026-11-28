@@ -112,6 +112,8 @@ def menu(ui):
             group = groups[choice - 1]
             options = [o for o in state["choices"] if o["group"] == group]
             heading = group + " · выберите маршрут для предпросмотра"
+            if group == "MIPI LCD":
+                heading += f"\nСейчас (DT): {state['live']['mipi_lcd']}\nПри следующей загрузке: {state['current']['mipi_lcd']}"
             if group in ("SPI", "SPI1"):
                 heading += "\nСейчас\n" + report(state["live"]) + "\nПри следующей загрузке\n" + report(state["current"])
             index = ui.show_menu(heading, [o["label"] for o in options])
@@ -133,6 +135,8 @@ def menu(ui):
                 preview += "\n" + "\n".join(plan["warnings"])
             if group in ("SPI", "SPI1"):
                 preview += "\nПосле применения\n" + report(plan["candidate"])
+            elif group == "MIPI LCD":
+                preview += "\n" + plan["current"]["mipi_lcd"] + " → " + plan["candidate"]["mipi_lcd"]
             elif group in ("UART", "I²C"):
                 clocks = plan["candidate"].get("i2c_clocks", plan["candidate"].get("pi_clocks", {}))
                 for bus, rate in clocks.items():

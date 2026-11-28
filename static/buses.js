@@ -129,6 +129,11 @@ async function load() {
   render("live", state.live);
   render("current", state.current);
   renderI2c();
+  el("mipi-section").hidden = !state.current.mipi_lcd;
+  if (state.current.mipi_lcd) {
+    el("mipi-status").textContent = "Сейчас (DT): " + state.live.mipi_lcd +
+      " · При следующей загрузке: " + state.current.mipi_lcd;
+  }
   renderChoices();
   renderPins();
 }
@@ -156,6 +161,8 @@ async function run(action, profile = el("profile").value) {
       pinTable("changes", ["Было", "Запрошено"], plan.changes);
       el("candidate").replaceChildren();
       const group = el("profile").selectedOptions[0].parentElement.label;
+      if (group === "MIPI LCD")
+        add(el("candidate"), "p", "MIPI LCD · " + plan.current.mipi_lcd + " → " + plan.candidate.mipi_lcd);
       if (["SPI", "SPI1"].includes(group)) render("candidate", plan.candidate);
       if (["UART", "I²C"].includes(group) || (group === "SPI" && plan.candidate.i2c_clocks)) {
         for (const [bus, rate] of Object.entries(plan.candidate.i2c_clocks || plan.candidate.pi_clocks || {}))
