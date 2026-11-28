@@ -39,10 +39,10 @@ function renderI2c() {
   const box = el("i2c-rates");
   box.replaceChildren();
   const clocks = model => model.i2c_clocks || model.pi_clocks || {};
-  const buses = state.current.pi_clocks ? ["twi0", "twi1"] : ["twi2"];
+  const buses = state.current.pi_clocks ? ["twi0", "twi1"] : ["twi2", "twi3"];
   el("i2c-section").hidden = !(state.current.pi_clocks || state.current.i2c_clocks);
   if (el("i2c-section").hidden) return;
-  el("i2c-heading").textContent = state.current.pi_clocks ? "Частоты I²C0 и I²C1" : "Частота I²C2";
+  el("i2c-heading").textContent = state.current.pi_clocks ? "Частоты I²C0 и I²C1" : "Частоты I²C2 и I²C3";
   const table = add(box, "table", "");
   const heading = table.createTHead().insertRow();
   for (const title of ["Шина", "Сейчас", "Следующая загрузка"]) add(heading, "th", title);

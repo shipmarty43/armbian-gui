@@ -78,16 +78,15 @@ two chip selects, I²C0–3, UART2/6/7 and the eight PWM channels routed to the
 header. Camera MCLK uses pin 24, and the vendor test device uses pin 35.
 When several configured owners occupy the requested pins, the conflict screen
 offers one preview naming every owner to release. For example, choose **SPI3**
-with the camera and I²C2 enabled. The preview moves pins 19/23 from SDA/SCL to
-MOSI/CLK and pin 24 from camera MCLK to CS0. Save once, then use **Откатить
-последнее изменение** once to restore both previous routes and the I²C clock.
-An unknown claimant or a protected bus client blocks the combined save.
-The SPI3 handoff records the active I²C2 SCL selection (100 or 400 kHz) in
-the boot environment. While SPI3 owns the pins, the panel shows the saved
-frequency. Select **SPI → Отключить SPI3, вернуть камеру и восстановить частоту
-I²C2** to restore camera MCLK0 on pin 24 and I²C2 SCL/SDA on pins 23/19 at
-that rate in one save. The return works with an empty journal. Legacy SPI3
-configurations with no saved rate retain the previous 400 kHz default.
+with VIN, I²C2 and I²C3 enabled. One save moves camera MCLK0 (24) to CS0,
+I²C2 SCL/SDA (23/19) to CLK/MOSI and I²C3 SCL/SDA (21/26) to MISO/CS1.
+An unknown owner or a peripheral on either I²C bus blocks the combined save.
+The preview shows each bus's saved clock independently (100 or 400 kHz).
+From **SPI**, select **Отключить SPI3, вернуть камеру** to restore the camera
+and the previously released buses at their own rates in one save, even with
+an empty journal. A previous two-owner setup restores just VIN and I²C2.
+Legacy SPI3 configurations without any saved rates restore VIN and I²C2 at
+400 kHz.
 Individual camera and pin-test actions are also available under **Резервы**.
 The debug UART remains visible on 8/10. Every route change takes effect at the
 next boot. Use **Откатить последнее изменение** to restore the saved selection.
