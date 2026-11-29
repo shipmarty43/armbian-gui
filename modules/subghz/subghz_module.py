@@ -42,7 +42,7 @@ class SubGHzModule(BaseModule):
         self.spi_bus = 1
         self.spi_device = 1
         self.cs_pin = 20
-        self.gdo0_pin = 25
+        self.gdo0_pin = None
 
     def on_load(self):
         """Инициализация модуля"""
@@ -71,13 +71,14 @@ class SubGHzModule(BaseModule):
                     self.spi_bus = config.get('spi_bus', 1)
                     self.spi_device = config.get('spi_device', 1)
                     self.cs_pin = config.get('cs_pin', 20)
-                    self.gdo0_pin = config.get('gdo0_pin', 25)
+                    self.gdo0_pin = config.get('gdo0_pin')
 
                     self.cc1101 = CC1101(
                         spi_bus=self.spi_bus,
                         spi_device=self.spi_device,
                         cs_pin=self.cs_pin,
-                        gdo0_pin=self.gdo0_pin
+                        gdo0_pin=self.gdo0_pin,
+                        gdo2_pin=config.get("gdo2_pin")
                     )
 
                     if self.cc1101.initialize():
@@ -511,12 +512,12 @@ class SubGHzModule(BaseModule):
                 rssi = self.cc1101.read_rssi()
                 lqi = self.cc1101.read_lqi()
 
+                gdo_status = "".join(f"{name}: {level}\n" for name, level in self.cc1101.gdo_levels().items())
                 status = (
                     "CC1101 Hardware Status\n\n"
                     f"Status: ENABLED\n"
                     f"SPI: /dev/spidev{self.spi_bus}.{self.spi_device}\n"
-                    f"CS Pin: GPIO{self.cs_pin}\n"
-                    f"GDO0 Pin: GPIO{self.gdo0_pin}\n\n"
+                    f"{gdo_status}\n"
                     f"Current Frequency: {self.current_frequency}MHz\n"
                     f"Modulation: {self.current_modulation}\n\n"
                     f"RSSI: {rssi}dBm\n"

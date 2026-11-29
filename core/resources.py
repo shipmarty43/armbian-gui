@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from functools import wraps
 import logging
-import threading
 
 
 def close_attributes(owner, *names):
@@ -32,57 +31,13 @@ def cleanup_on_failure(method):
     return wrapped
 
 
-class GpioLease:
-    """Own only this driver's BOARD pins; never reset another driver's pins.
-
-    OPi.GPIO has process-global numbering. All users here agree on physical
-    header numbers. This registry detects in-process conflicts; kernel ownership
-    and H618 board support still depend on the installed GPIO implementation.
-    """
-    _owners = {}
-    _lock = threading.RLock()
-
-    def __init__(self, gpio):
-        self.gpio = gpio
-        self.pins = []
-
-    def setup(self, pin, direction, initial=None):
-        if not isinstance(pin, int) or isinstance(pin, bool) or pin <= 0:
-            raise ValueError('GPIO pin must be a positive physical header number')
-        key = (id(self.gpio), pin)
-        with self._lock:
-            if key in self._owners and self._owners[key] is not self:
-                raise RuntimeError(f'GPIO physical pin {pin} is already owned by another driver')
-            if pin in self.pins:
-                raise RuntimeError(f'GPIO physical pin {pin} requested twice')
-            mode = self.gpio.getmode()
-            if mode is not None and mode != self.gpio.BOARD:
-                raise RuntimeError('GPIO numbering is not BOARD; refusing a global mode change')
-            if mode is None:
-                self.gpio.setmode(self.gpio.BOARD)
-            self._owners[key] = self
-            self.pins.append(pin)
-            try:
-                self.gpio.setup(pin, direction)
-                if initial is not None:
-                    self.gpio.output(pin, initial)
-            except BaseException:
-                self._release(pin)
-                raise
-
-    def _release(self, pin):
-        try:
-            self.gpio.cleanup(pin)
-        except Exception:
-            logging.getLogger(__name__).exception('GPIO cleanup failed for pin %s', pin)
-        finally:
-            self.pins.remove(pin)
-            self._owners.pop((id(self.gpio), pin), None)
-
-    def close(self):
-        with self._lock:
-            for pin in self.pins[::-1]:
-                self._release(pin)
+def zero2w_gpio():
+    """Load the board binding only when a driver needs a physical GPIO line."""
+    try:
+        import wiringpi_zero2w
+    except ImportError as exc:
+        raise RuntimeError("GPIO requires the wiringpi-zero2w binding") from exc
+    return wiringpi_zero2w
 
 
 def stop_process(process):

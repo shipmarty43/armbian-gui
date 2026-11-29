@@ -7,17 +7,14 @@ import time
 import logging
 from typing import Optional, List, Tuple
 
+from core.resources import close_attributes, cleanup_on_failure, zero2w_gpio
+from core.spi_clock import device_clock
+
 try:
     import spidev
     SPI_AVAILABLE = True
 except ImportError:
     SPI_AVAILABLE = False
-
-try:
-    import OPi.GPIO as GPIO
-    GPIO_AVAILABLE = True
-except ImportError:
-    GPIO_AVAILABLE = False
 
 
 # PN532 Commands
@@ -78,9 +75,6 @@ PN532_ACK = bytes([0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00])
 PN532_NACK = bytes([0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00])
 
 
-from core.spi_clock import device_clock
-from core.resources import GpioLease, close_attributes, cleanup_on_failure
-
 class PN532:
     """
     PN532 NFC/RFID контроллер driver.
@@ -111,7 +105,7 @@ class PN532:
         """
         self.logger = logging.getLogger("cyberdeck.pn532")
 
-        self._gpio = GpioLease(GPIO) if GPIO_AVAILABLE else None
+        self._reset = None
         self.interface = interface
         self.spi = None
         self.i2c = None
@@ -121,9 +115,7 @@ class PN532:
 
         # GPIO setup for reset
         if reset_pin is not None:
-            if self._gpio is None:
-                raise RuntimeError("Reset GPIO requested but GPIO is unavailable")
-            self._gpio.setup(reset_pin, GPIO.OUT, initial=GPIO.HIGH)
+            self._reset = zero2w_gpio().request_output(reset_pin, initial=1)
 
         # Initialize interface
         if interface == 'spi':
@@ -175,7 +167,7 @@ class PN532:
             return False
 
         # Reset if pin available
-        if self.reset_pin:
+        if self._reset is not None:
             self._hardware_reset()
 
         # Wake up PN532
@@ -197,17 +189,21 @@ class PN532:
             return False
 
         # Set parameters
-        self.set_passive_activation_retries(0xFF)
+        if not self.set_passive_activation_retries(0xFF):
+            self.logger.error("PN532 did not acknowledge parameter setup")
+            return False
 
         self.enabled = True
         return True
 
     def _hardware_reset(self):
         """Hardware reset via reset pin"""
-        if self.reset_pin and GPIO_AVAILABLE:
-            GPIO.output(self.reset_pin, GPIO.LOW)
-            time.sleep(0.1)
-            GPIO.output(self.reset_pin, GPIO.HIGH)
+        if self._reset is not None:
+            self._reset.write(0)
+            try:
+                time.sleep(0.1)
+            finally:
+                self._reset.write(1)
             time.sleep(0.5)
 
     def _wakeup(self):
@@ -537,4 +533,4 @@ class PN532:
 
     def close(self):
         self.enabled = False
-        close_attributes(self, 'spi', 'i2c', '_gpio')
+        close_attributes(self, 'spi', 'i2c', '_reset')

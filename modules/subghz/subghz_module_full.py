@@ -69,7 +69,8 @@ class SubGHzModuleFull(BaseModule):
                 spi_bus=subghz_config.get('spi_bus', 0),
                 spi_device=subghz_config.get('spi_device', 1),
                 cs_pin=subghz_config.get('cs_pin', 24),
-                gdo0_pin=subghz_config.get('gdo0_pin', 25)
+                gdo0_pin=subghz_config.get('gdo0_pin'),
+                gdo2_pin=subghz_config.get('gdo2_pin')
             )
 
             if self.cc1101.initialize():

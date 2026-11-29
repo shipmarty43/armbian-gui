@@ -5,17 +5,19 @@ nRF24L01+ Driver для Orange Pi
 Сканирование и джамминг 2.4 ГГц диапазона
 """
 
-import spidev
 import time
 import logging
 from typing import List, Optional
 from collections import deque
 
+from core.resources import close_attributes, cleanup_on_failure, zero2w_gpio
+from core.spi_clock import device_clock
+
 try:
-    import OPi.GPIO as GPIO
-    GPIO_AVAILABLE = True
+    import spidev
 except ImportError:
-    GPIO_AVAILABLE = False
+    spidev = None
+
 
 # Константы nRF24L01+
 NRF24_CONFIG = 0x00
@@ -60,9 +62,6 @@ NRF24_PLL_LOCK = 0x10   # Бит 4 - PLL lock для carrier wave
 NRF24_TX_FULL = 0x20
 
 
-from core.spi_clock import device_clock
-from core.resources import GpioLease, close_attributes, cleanup_on_failure
-
 class NRF24Spectrum:
     """nRF24L01+ спектроанализатор и джаммер для 2.4 ГГц"""
 
@@ -73,7 +72,7 @@ class NRF24Spectrum:
         Инициализация спектроанализатора
 
         Args:
-            ce_pin: GPIO пин для CE (по умолчанию PA7)
+            ce_pin: физический контакт гребёнки для CE
             spi_bus: SPI шина (обычно 0)
             spi_device: SPI устройство (обычно 0)
             lna_enable: Включить LNA для повышения чувствительности
@@ -86,18 +85,17 @@ class NRF24Spectrum:
         self.logger = logging.getLogger("cyberdeck.nrf24")
 
         self.spi = None
-        self._gpio = GpioLease(GPIO) if GPIO_AVAILABLE else None
+        self._ce = None
         self.enabled = False
-        if not GPIO_AVAILABLE:
-            raise RuntimeError("OPi.GPIO not available")
+        if spidev is None:
+            raise RuntimeError("nRF24 requires spidev")
 
         self.ce_pin = ce_pin
         self.lna_enable = lna_enable
         self.pa_level = pa_level
-        self.enabled = False
 
         # Настройка GPIO
-        self._gpio.setup(self.ce_pin, GPIO.OUT, initial=GPIO.LOW)
+        self._ce = zero2w_gpio().request_output(self.ce_pin, initial=0)
 
         # Настройка SPI
         self.spi = spidev.SpiDev()
@@ -131,12 +129,17 @@ class NRF24Spectrum:
         return data[1] if length == 1 else data[1:]
 
     def ce_high(self):
-        """CE в HIGH"""
-        GPIO.output(self.ce_pin, GPIO.HIGH)
+        """Assert CE for passive reception after checking chip state."""
+        rx = NRF24_PWR_UP | NRF24_PRIM_RX
+        if ((self.read_register(NRF24_CONFIG) & rx) != rx
+                or self.read_register(NRF24_EN_AA) != 0
+                or self.read_register(NRF24_RF_SETUP) & (NRF24_CONT_WAVE | NRF24_PLL_LOCK)):
+            raise RuntimeError("CE requires the passive receive configuration")
+        self._ce.write(1)
 
     def ce_low(self):
         """CE в LOW"""
-        GPIO.output(self.ce_pin, GPIO.LOW)
+        self._ce.write(0)
 
     def init_radio(self):
         """Инициализация радиомодуля для работы в режиме сканирования"""
@@ -166,6 +169,9 @@ class NRF24Spectrum:
 
         # Проверяем настройку
         rf_value = self.read_register(NRF24_RF_SETUP)
+        # Bit 0 is chip-dependent; compare the programmed RF fields.
+        if (rf_value & 0xFE) != (rf_setup & 0xFE):
+            raise OSError("nRF24 RF_SETUP readback differs from the requested configuration")
         lna_status = "включен" if (rf_value & NRF24_LNA_HCURR) else "выключен"
         pa_bits = (rf_value >> 1) & 0x03
 
@@ -187,8 +193,10 @@ class NRF24Spectrum:
 
         # Запускаем прием
         self.ce_high()
-        time.sleep(0.0001)  # 100 мкс на прием
-        self.ce_low()
+        try:
+            time.sleep(0.0001)  # 100 мкс на прием
+        finally:
+            self.ce_low()
 
         # Читаем RPD (Received Power Detector)
         rpd = self.read_register(NRF24_RPD)
@@ -388,10 +396,10 @@ class NRF24Spectrum:
 
     def close(self):
         try:
-            if self._gpio is not None and self.ce_pin in self._gpio.pins:
+            if self._ce is not None:
                 self.ce_low()
         except Exception:
             self.logger.exception("nRF24 CE reset failed")
         finally:
             self.enabled = False
-            close_attributes(self, 'spi', '_gpio')
+            close_attributes(self, 'spi', '_ce')

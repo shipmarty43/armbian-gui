@@ -4,8 +4,12 @@ CC1101 Driver - драйвер для Sub-GHz трансивера CC1101
 """
 
 import time
+from threading import RLock
 import logging
 from typing import Optional, List, Tuple
+
+from core.resources import close_attributes, cleanup_on_failure, zero2w_gpio
+from core.spi_clock import device_clock
 
 try:
     import spidev
@@ -13,17 +17,8 @@ try:
 except ImportError:
     SPI_AVAILABLE = False
 
-try:
-    import OPi.GPIO as GPIO
-    GPIO_AVAILABLE = True
-except ImportError:
-    GPIO_AVAILABLE = False
-
 
 # CC1101 Register addresses
-from core.spi_clock import device_clock
-from core.resources import GpioLease, close_attributes, cleanup_on_failure
-
 class CC1101Registers:
     """CC1101 configuration registers"""
     IOCFG2 = 0x00  # GDO2 output pin configuration
@@ -105,15 +100,16 @@ class CC1101:
     - RX/TX with FIFO
     """
 
-    def __init__(self, spi_bus: int = 1, spi_device: int = 1, cs_pin: int = 24, gdo0_pin: int = 25):
+    def __init__(self, spi_bus: int = 1, spi_device: int = 1, cs_pin: int = 24,
+                 gdo0_pin: Optional[int] = None, gdo2_pin: Optional[int] = None):
         """
         Initialize CC1101 driver.
 
         Args:
             spi_bus: SPI bus number
             spi_device: SPI device number
-            cs_pin: Chip select GPIO pin
-            gdo0_pin: GDO0 GPIO pin (for interrupts)
+            cs_pin: Legacy wiring metadata; spidev controls chip select
+            gdo0_pin, gdo2_pin: Optional physical header inputs
         """
         self.logger = logging.getLogger("cyberdeck.cc1101")
 
@@ -121,25 +117,32 @@ class CC1101:
         self.spi_device = spi_device
         self.cs_pin = cs_pin
         self.gdo0_pin = gdo0_pin
+        self.gdo2_pin = gdo2_pin
+        self._gdo0 = self._gdo2 = None
+        self._lifecycle_lock = RLock()
 
         self.spi = None
         self.enabled = False
         self.frequency = 433.92  # MHz
         self.modulation = "ASK_OOK"
 
-    @cleanup_on_failure
     def initialize(self) -> bool:
-        """
-        Initialize CC1101 chip.
+        """Open the configured GDO inputs and SPI device once."""
+        with self._lifecycle_lock:
+            return self._initialize()
 
-        Returns:
-            bool: True if successful
-        """
+    @cleanup_on_failure
+    def _initialize(self) -> bool:
         if self.enabled:
             return True
         if not SPI_AVAILABLE:
             return False
         try:
+            if self.gdo0_pin is not None:
+                self._gdo0 = zero2w_gpio().request_input(self.gdo0_pin)
+            if self.gdo2_pin is not None:
+                self._gdo2 = zero2w_gpio().request_input(self.gdo2_pin)
+
             # Open SPI
             self.spi = spidev.SpiDev()
             self.spi.open(self.spi_bus, self.spi_device)
@@ -467,13 +470,19 @@ class CC1101:
         self.enter_idle()
         return None
 
+    def gdo_levels(self):
+        """Sample the configured header inputs while the device is open."""
+        return {name: line.read() for name, line in (("GDO0", self._gdo0), ("GDO2", self._gdo2))
+                if line is not None}
+
     def close(self):
         """Release even if the chip no longer answers the standby command."""
-        try:
-            if self.spi is not None and self.enabled:
-                self.enter_idle()
-        except Exception:
-            self.logger.exception("CC1101 standby failed")
-        finally:
-            self.enabled = False
-            close_attributes(self, 'spi')
+        with self._lifecycle_lock:
+            try:
+                if self.spi is not None and self.enabled:
+                    self.enter_idle()
+            except Exception:
+                self.logger.exception("CC1101 standby failed")
+            finally:
+                self.enabled = False
+                close_attributes(self, 'spi', '_gdo2', '_gdo0')

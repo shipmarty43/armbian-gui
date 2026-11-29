@@ -569,6 +569,27 @@ checks the ACK, response length and checksum on SPI or raw I²C. The old
 example assigning both radios to spidev1.1 still needs the actual wiring
 resolved. These board pages perform identification and status reads only.
 
+### Zero 2W GPIO in the Python peripheral drivers
+
+CC1101 requests each configured GDO0/GDO2 as an input. Both default to
+unwired; physical pin 25 is ground. nRF24 acquires CE with an initial level
+of 0 and checks passive RX configuration before asserting it. PN532 acquires
+its optional RESET output at 1 and deasserts reset after an interrupted pulse.
+Chip select belongs to spidev. Releasing a driver closes its own line requests.
+The venv installer accepts the local `WIRINGPI_ZERO2W_WHEEL` or uses the
+binding from the installed `wiringpi-orange-gpio` Debian package.
+
+The [ARM64 lifecycle test](tests/test_header_driver_gpio.py) uses the packaged
+WiringPi library and Linux gpio-sim, with SPI/I²C responses supplied in memory.
+It checks contention from another process, partial acquisition, interrupted
+initialization, disconnects and reacquisition after close. Run it with a
+GPIO-sim ARM64 kernel, the Python/BusyBox initramfs, the WiringPi
+`python/tests/gpio-sim.dts` fixture and the Zero 2W WiringPi DEB:
+
+```sh
+tests/run_header_driver_gpio_qemu.sh "$KERNEL_IMAGE" "$PYTHON_INITRAMFS" "$GPIO_SIM_DTS" "$WIRINGPI_DEB"
+```
+
 ### Three devices on the Zero 2W SPI1 header
 
 Select `shared` in the configurator's SPI1 radio overlay menu. After boot,

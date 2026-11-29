@@ -117,25 +117,13 @@ echo "This may take a few minutes..."
 
 pip install -r requirements.txt
 
-# SX1262 uses the wheel built from the project's WiringPi fork.
+# Zero 2W GPIO uses the wheel built from the project's WiringPi fork.
 if [ -n "${WIRINGPI_ZERO2W_WHEEL:-}" ]; then
     python -m pip install --no-index --no-deps "$WIRINGPI_ZERO2W_WHEEL" || exit 1
-fi
-
-# Other legacy radio drivers still use OPi.GPIO on ARM
-ARCH=$(uname -m)
-if [ "$ARCH" == "aarch64" ] || [ "$ARCH" == "armv7l" ]; then
-    echo ""
-    echo "ARM platform detected ($ARCH). Installing OPi.GPIO..."
-    if pip install OPi.GPIO; then
-        echo "✓ OPi.GPIO installed successfully"
-    else
-        echo "⚠ WARNING: Failed to install OPi.GPIO"
-        echo "  Legacy OPi.GPIO drivers may need manual installation"
-    fi
-else
-    echo "⚠ Non-ARM platform detected ($ARCH). Skipping OPi.GPIO installation."
-    echo "  Hardware modules may not work without ARM platform."
+elif [ -f /usr/lib/python3/dist-packages/wiringpi_zero2w.py ]; then
+    # Keep the isolated venv on the same binding as the distribution's native library.
+    venv_lib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+    ln -s /usr/lib/python3/dist-packages/wiringpi_zero2w.py "$venv_lib/wiringpi_zero2w.py" || exit 1
 fi
 
 # Optional dependencies installation

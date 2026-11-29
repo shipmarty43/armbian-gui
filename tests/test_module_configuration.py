@@ -120,9 +120,9 @@ def test_subghz_receives_spi_configuration(monkeypatch, tmp_path):
     monkeypatch.setattr(importlib.import_module('modules.subghz.cc1101_driver'), 'CC1101', driver)
     module = imported.SubGHzModule()
     module.config = {'hardware': {'subghz': {
-        'enabled': True, 'spi_bus': 3, 'spi_device': 0, 'cs_pin': 24, 'gdo0_pin': 16}}}
+        'enabled': True, 'spi_bus': 3, 'spi_device': 0, 'cs_pin': 24, 'gdo0_pin': 16, 'gdo2_pin': 29}}}
     module.on_load()
-    driver.assert_called_once_with(spi_bus=3, spi_device=0, cs_pin=24, gdo0_pin=16)
+    driver.assert_called_once_with(spi_bus=3, spi_device=0, cs_pin=24, gdo0_pin=16, gdo2_pin=29)
     assert module.hardware_enabled
     module.on_unload()
     driver.return_value.close.assert_called_once()

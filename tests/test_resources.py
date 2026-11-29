@@ -3,59 +3,21 @@ from unittest.mock import Mock
 import importlib
 import sys
 import pytest
-from core.resources import GpioLease
-
-
-def gpio_mock():
-    gpio = Mock(BOARD=1, OUT=2, IN=3, HIGH=1, LOW=0)
-    gpio.getmode.return_value = None
-    return gpio
-
-
-def test_gpio_ownership_and_partial_failure():
-    gpio = gpio_mock()
-    a, b = GpioLease(gpio), GpioLease(gpio)
-    a.setup(18, gpio.OUT)
-    with pytest.raises(RuntimeError, match='already owned'):
-        b.setup(18, gpio.IN)
-    b.setup(24, gpio.IN)
-    a.close()
-    gpio.cleanup.assert_called_once_with(18)
-    assert b.pins == [24]
-    a.close()
-    gpio.cleanup.assert_called_once_with(18)
-    b.close()
-    gpio.setup.side_effect = OSError('setup failed')
-    with pytest.raises(OSError):
-        a.setup(18, gpio.OUT)
-    assert a.pins == []
-    assert not GpioLease._owners
-
-
-def test_gpio_refuses_conflicting_numbering_mode():
-    gpio = gpio_mock()
-    gpio.getmode.return_value = 999
-    with pytest.raises(RuntimeError, match='numbering'):
-        GpioLease(gpio).setup(18, gpio.OUT)
-    gpio.setup.assert_not_called()
-    gpio.setmode.assert_not_called()
-    gpio.cleanup.assert_not_called()
 
 
 def test_cc1101_spi_initialize_failure_closes_partial_driver(monkeypatch):
     from modules.subghz import cc1101_driver as module
     spi = Mock()
     spi.open.side_effect = OSError('device removed')
-    gpio = gpio_mock()
+    gpio = Mock()
     monkeypatch.setattr(module, 'SPI_AVAILABLE', True)
     monkeypatch.setattr(module, 'spidev', SimpleNamespace(SpiDev=lambda: spi), raising=False)
-    monkeypatch.setattr(module, 'GPIO_AVAILABLE', True)
-    monkeypatch.setattr(module, 'GPIO', gpio, raising=False)
-    device = module.CC1101()
+    monkeypatch.setitem(sys.modules, 'wiringpi_zero2w', gpio)
+    device = module.CC1101(gdo0_pin=29)
     assert not device.initialize()
     spi.close.assert_called_once()
     assert device.spi is None
-    assert not GpioLease._owners
+    gpio.request_input.return_value.close.assert_called_once_with()
     device.close()
     spi.close.assert_called_once()
 
@@ -86,36 +48,35 @@ def test_pn532_closes_i2c_even_if_spi_close_fails(monkeypatch):
 
 def test_pn532_failed_constructor_releases_reset_pin(monkeypatch):
     from modules.nfc import pn532_driver as module
-    gpio = gpio_mock()
+    gpio = Mock()
     spi = Mock()
     spi.open.side_effect = OSError('missing SPI')
-    monkeypatch.setattr(module, 'GPIO_AVAILABLE', True)
+    monkeypatch.setitem(sys.modules, 'wiringpi_zero2w', gpio)
     monkeypatch.setattr(module, 'SPI_AVAILABLE', True)
-    monkeypatch.setattr(module, 'GPIO', gpio, raising=False)
     monkeypatch.setattr(module, 'spidev', SimpleNamespace(SpiDev=lambda: spi), raising=False)
     device = module.PN532(reset_pin=18)
     device._hardware_reset = Mock(side_effect=AssertionError("released reset pin"))
     assert not device.initialize()
     device._hardware_reset.assert_not_called()
     spi.close.assert_called_once()
-    gpio.cleanup.assert_called_once_with(18)
+    gpio.request_output.return_value.close.assert_called_once_with()
     device.close()
-    assert not GpioLease._owners
+    gpio.request_output.assert_called_once_with(18, initial=1)
 
 
 def test_nrf_constructor_radio_failure_cleans_spi_and_ce(monkeypatch):
     spi = Mock()
     monkeypatch.setitem(sys.modules, 'spidev', SimpleNamespace(SpiDev=lambda: spi))
     module = importlib.import_module('modules.nrf24.nrf24_driver')
-    gpio = gpio_mock()
-    monkeypatch.setattr(module, 'GPIO_AVAILABLE', True)
-    monkeypatch.setattr(module, 'GPIO', gpio, raising=False)
+    monkeypatch.setattr(module, 'spidev', SimpleNamespace(SpiDev=lambda: spi))
+    gpio = Mock()
+    monkeypatch.setitem(sys.modules, 'wiringpi_zero2w', gpio)
     monkeypatch.setattr(module.NRF24Spectrum, 'init_radio', Mock(side_effect=OSError('no radio')))
     with pytest.raises(OSError):
         module.NRF24Spectrum(ce_pin=18)
     spi.close.assert_called_once()
-    gpio.cleanup.assert_called_once_with(18)
-    assert not GpioLease._owners
+    gpio.request_output.return_value.close.assert_called_once_with()
+    gpio.request_output.assert_called_once_with(18, initial=0)
 
 
 @pytest.mark.parametrize('failure', ['activate', 'read'])
@@ -204,8 +165,7 @@ def test_spi_clients_set_device_clock_on_open(monkeypatch, tmp_path, kind, cs, r
     module = importlib.import_module(f'modules.{kind}.{filename}')
     monkeypatch.setattr(module, 'spidev', spidev, raising=False)
     monkeypatch.setattr(module, 'SPI_AVAILABLE', True, raising=False)
-    monkeypatch.setattr(module, 'GPIO', gpio_mock(), raising=False)
-    monkeypatch.setattr(module, 'GPIO_AVAILABLE', True)
+    monkeypatch.setitem(sys.modules, 'wiringpi_zero2w', Mock())
     monkeypatch.setattr(module, 'device_clock', partial(device_clock, sysfs=tmp_path))
     if kind == 'nfc':
         device = module.PN532(spi_bus=7, spi_device=cs)
@@ -222,3 +182,45 @@ def test_spi_clients_set_device_clock_on_open(monkeypatch, tmp_path, kind, cs, r
         spi.xfer2.assert_not_called()
     finally:
         device.close()
+
+
+def test_unconfigured_header_lines_need_no_gpio_backend(monkeypatch):
+    from modules.nfc import pn532_driver as pn
+    from modules.subghz import cc1101_driver as cc
+
+    monkeypatch.setitem(sys.modules, 'wiringpi_zero2w', None)
+    spi = Mock()
+    for module in (cc, pn):
+        monkeypatch.setattr(module, 'spidev', SimpleNamespace(SpiDev=lambda: spi), raising=False)
+        monkeypatch.setattr(module, 'SPI_AVAILABLE', True)
+    radio = cc.CC1101()
+    spi.xfer2.side_effect = lambda cmd: [0, 20] if cmd == [0xf1, 0] else [0]*len(cmd)
+    assert radio.initialize() and radio.gdo_levels() == {}
+    radio.close()
+    reader = pn.PN532()
+    assert reader.spi is spi
+    reader.close()
+    assert spi.close.call_count == 2
+
+
+@pytest.mark.parametrize("kind", ["subghz", "nrf24", "nfc"])
+def test_missing_binding_with_configured_pin_fails_before_spi(monkeypatch, kind):
+    from modules.nfc import pn532_driver as pn
+    from modules.nrf24 import nrf24_driver as nrf
+    from modules.subghz import cc1101_driver as cc
+
+    monkeypatch.setitem(sys.modules, "wiringpi_zero2w", None)
+    transport = Mock()
+    for module in (cc, pn, nrf):
+        monkeypatch.setattr(module, "spidev", transport, raising=False)
+        if hasattr(module, "SPI_AVAILABLE"):
+            monkeypatch.setattr(module, "SPI_AVAILABLE", True)
+    if kind == "subghz":
+        assert not cc.CC1101(gdo0_pin=29).initialize()
+    else:
+        with pytest.raises(RuntimeError, match="wiringpi-zero2w"):
+            if kind == "nrf24":
+                nrf.NRF24Spectrum(ce_pin=18)
+            else:
+                pn.PN532(reset_pin=16)
+    transport.SpiDev.assert_not_called()
