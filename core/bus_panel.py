@@ -38,9 +38,13 @@ def validate(action, profile=None, token=None):
 
 def query(action, profile=None, token=None, *, operator=True):
     args = validate(action, profile, token)
-    helper = next((p for p in HELPERS if p.is_file()), None)
+    return invoke(HELPERS, args, operator, action in ("state", "preview"))
+
+
+def invoke(helpers, args, operator, read_only):
+    helper = next((p for p in helpers if p.is_file()), None)
     if not helper:
-        raise PanelError("Установите пакет конфигуратора с opi-bus-profile.")
+        raise PanelError(f"Установите пакет конфигуратора с {helpers[0].name}.")
     cmd = [str(helper), *args]
     # The journal under /boot is private. An operator reads it through the same
     # narrow sudo grant used to apply/undo. Unprivileged reads still show the bus.
@@ -49,7 +53,7 @@ def query(action, profile=None, token=None, *, operator=True):
         kwargs = dict(text=True, capture_output=True, timeout=90)
         if elevation and Path("/usr/bin/sudo").is_file():
             proc = subprocess.run(["/usr/bin/sudo", "-n", "--", *cmd], **kwargs)
-            if proc.returncode and action in ("state", "preview") and proc.stderr.startswith("sudo:"):
+            if proc.returncode and read_only and proc.stderr.startswith("sudo:"):
                 proc = subprocess.run(cmd, **kwargs)
         else:
             proc = subprocess.run(cmd, **kwargs)
@@ -60,7 +64,7 @@ def query(action, profile=None, token=None, *, operator=True):
                              409 if any(m in proc.stderr for m in ("CONFLICT:", "STALE:", "No matching profile change")) else 503)
         return json.loads(proc.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        raise PanelError("Нет ответа от opi-bus-profile") from exc
+        raise PanelError(f"Нет ответа от {helper.name}") from exc
 
 
 def report(state):

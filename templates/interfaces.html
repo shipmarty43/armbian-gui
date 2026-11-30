@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Видеовыход и USB0</title><link rel="stylesheet" href="/static/dashboard.css"><script src="/static/interfaces.js" defer></script></head>
+<body><main><nav><a href="/">Состояние платы</a></nav><h1>Видеовыход и USB0</h1>
+<section id="cvbs"><h2>Видеовыход Zero 2W</h2><dl></dl>
+{% if operator %}<label>При следующей загрузке <select><option value="hdmi">HDMI</option><option value="pal">CVBS · PAL 576i</option><option value="ntsc">CVBS · NTSC 480i</option></select></label>
+<button data-action="set" disabled>Сохранить</button> <button data-action="undo" disabled>Вернуть предыдущий профиль</button>{% endif %}
+<p role="status"></p></section>
+<section id="usb0"><h2>USB0 в режиме устройства</h2><dl></dl>
+{% if operator %}<label>Функции USB0 <select>{% for profile in ['off','acm','ecm','ncm','acm+ecm','acm+ncm'] %}<option value="{{ profile }}">{{ 'Выключено' if profile == 'off' else profile|upper }}</option>{% endfor %}</select></label>
+<button data-action="set" disabled>Применить и переподключить</button>{% endif %}<p role="status"></p></section>
+<button id="refresh">Обновить состояние</button></main></body></html>

@@ -74,6 +74,13 @@ def create_app(config_file=None, *, token=None, collect=snapshot):
     def panel_error(exc):
         return jsonify(error=str(exc)), exc.status
 
+    def panel_request_error():
+        if request.headers.get("X-OPi-Panel") != "1" or not request.is_json:
+            return jsonify(error="Expected a same-origin JSON request"), 400
+        if request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/"):
+            return jsonify(error="Invalid origin"), 403
+        return None
+
     @app.get("/api/buses")
     def bus_state():
         return jsonify(bus_panel.query("state", operator=g.operator))
@@ -84,14 +91,44 @@ def create_app(config_file=None, *, token=None, collect=snapshot):
             return jsonify(error="Unknown operation"), 404
         if action != "preview" and not g.operator:
             return jsonify(error="Нужна учётная запись operator"), 403
-        if request.headers.get("X-OPi-Panel") != "1" or not request.is_json:
-            return jsonify(error="Expected a same-origin JSON request"), 400
-        if request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/"):
-            return jsonify(error="Invalid origin"), 403
+        error = panel_request_error()
+        if error:
+            return error
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or body.keys() - {"profile", "token"}:
             return jsonify(error="Invalid profile request"), 400
         return jsonify(bus_panel.query(action, body.get("profile"), body.get("token"), operator=g.operator))
+
+    @app.get("/interfaces")
+    def interfaces():
+        return render_template("interfaces.html", operator=g.operator)
+
+    io_helpers = tuple(path.with_name("opi-board-io") for path in bus_panel.HELPERS)
+    profiles = {"cvbs": ("hdmi", "pal", "ntsc"), "usb0": ("off", "acm", "ecm", "ncm", "acm+ecm", "acm+ncm")}
+
+    @app.get("/api/interfaces/<device>")
+    def interface_state(device):
+        if device not in profiles:
+            return jsonify(error="Неизвестное устройство"), 404
+        return jsonify(bus_panel.invoke(io_helpers, [device, "status"], g.operator, True))
+
+    @app.post("/api/interfaces/<device>")
+    def interface_change(device):
+        if device not in profiles:
+            return jsonify(error="Неизвестное устройство"), 404
+        if not g.operator:
+            return jsonify(error="Нужна учётная запись operator"), 403
+        error = panel_request_error()
+        if error:
+            return error
+        body = request.get_json(silent=True)
+        if body == {"action": "undo"} and device == "cvbs":
+            args = [device, "undo"]
+        elif isinstance(body, dict) and set(body) == {"profile"} and body["profile"] in profiles[device]:
+            args = [device, "set", body["profile"]]
+        else:
+            return jsonify(error="Неизвестный профиль"), 400
+        return jsonify(bus_panel.invoke(io_helpers, args, True, False))
 
     @app.get("/api/status")
     def status():

@@ -607,3 +607,13 @@ on both files. The new configurator package also provisions both definitions.
 Restart older diagnostic clients when upgrading. All cooperating SX1262
 services keep the original CS0 lock inode. Linux arbitrates transfers on the
 shared bus. [Routing, switching and software acceptance](https://github.com/shipmarty43/configng/tree/codex/display-controls/tests/hardware/spi1-radio-twin)
+
+The **Видеовыход и USB0** page at `/interfaces` uses the same Zero 2W backend
+as CVBS01 and USBR01. The viewer can inspect live and saved state. An operator
+can select HDMI, PAL or NTSC for the next boot, restore the previous video
+profile, or reconnect USB0 immediately with the selected CDC functions.
+The packaged helper for this page is `/opt/armbian-config-zero2w/bin/opi-board-io`.
+Sites running the dashboard under an operator service account can grant it
+the same command-specific sudo permission described above for opi-bus-profile.
+The offline web package installs `opi-board-web`. It uses the existing viewer
+and operator tokens and starts on demand.
