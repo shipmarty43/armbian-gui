@@ -15,7 +15,7 @@ def test_interfaces(monkeypatch):
     for device, target in (("usb0","acm+ncm"),("cvbs","ntsc")):
         url = base + device
         assert client.get(url).status_code == 401
-        assert client.get(url,headers=viewer).json and seen[-1] == ([device,"status"],False,True)
+        assert client.get(url,headers=viewer).json and seen[-1] == ([device,"status"],True,True)
         assert client.post(url,json={"profile":target},headers=viewer).status_code == 403
         assert client.post(url,json={"profile":target},headers=owner | {"Origin":"https://other.invalid"}).status_code == 403
         assert client.post(url,json={"profile":target},headers={"Authorization":"Bearer write"}).status_code == 400

@@ -615,5 +615,8 @@ profile, or reconnect USB0 immediately with the selected CDC functions.
 The packaged helper for this page is `/opt/armbian-config-zero2w/bin/opi-board-io`.
 Sites running the dashboard under an operator service account can grant it
 the same command-specific sudo permission described above for opi-bus-profile.
+A viewer-only deployment can instead grant the fixed `opi-board-io cvbs status`
+and `opi-board-io usb0 status` commands. USB0 can clear a saved preference
+while the UDC is unavailable.
 The offline web package installs `opi-board-web`. It uses the existing viewer
 and operator tokens and starts on demand.

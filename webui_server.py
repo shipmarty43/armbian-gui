@@ -110,7 +110,9 @@ def create_app(config_file=None, *, token=None, collect=snapshot):
     def interface_state(device):
         if device not in profiles:
             return jsonify(error="Неизвестное устройство"), 404
-        return jsonify(bus_panel.invoke(io_helpers, [device, "status"], g.operator, True))
+        # The fixed status invocation can use a read-only sudo grant on
+        # systems where configfs or the live DRM node is private.
+        return jsonify(bus_panel.invoke(io_helpers, [device, "status"], True, True))
 
     @app.post("/api/interfaces/<device>")
     def interface_change(device):

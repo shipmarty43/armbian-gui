@@ -37,9 +37,11 @@ async function update(section, action) {
         if (select) {
             select.value = data.selected || data.saved;
             for (const option of select.options)
-                option.disabled = id === "cvbs" && option.value !== "hdmi" && !data.kernel_ready;
+                option.disabled = id === "cvbs" ? option.value !== "hdmi" && !data.kernel_ready :
+                    option.value !== "off" && !data.udc;
+            if (id === "usb0" && !data.udc) select.value = "off";
             for (const button of buttons)
-                button.disabled = button.dataset.action === "undo" ? !data.previous : id === "usb0" && !data.udc;
+                button.disabled = button.dataset.action === "undo" ? !data.previous : id === "usb0" && !data.udc && data.saved === "off";
         }
         feedback.textContent = action ? (id === "cvbs" ? "Профиль сохранён для следующей загрузки." : "Профиль применён.") : "";
     } catch (error) { feedback.textContent = error.message; }
